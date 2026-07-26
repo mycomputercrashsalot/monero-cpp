@@ -52,12 +52,13 @@
 
 #pragma once
 
-#include "monero_wallet.h"
-#include "wallet/wallet2.h"
-
+#include <boost/optional.hpp>
 #include <boost/thread/mutex.hpp>
 #include <boost/thread/thread.hpp>
 #include <boost/thread/condition_variable.hpp>
+
+#include "monero_wallet.h"
+#include "wallet/wallet2.h"
 
 /**
  * Implements a monero_wallet.h by wrapping monero-project's wallet2.
@@ -109,7 +110,7 @@ namespace monero {
      * @param regtest enable regtest
      * @return a pointer to the wallet instance
      */
-    static monero_wallet_full* open_wallet_data(const std::string& password, const monero_network_type, const std::string& keys_data, const std::string& cache_data, const monero_rpc_connection& daemon_connection = monero_rpc_connection(), std::unique_ptr<epee::net_utils::http::http_client_factory> http_client_factory = nullptr, bool regtest = false);
+    static monero_wallet_full* open_wallet_data(const std::string& password, const monero_network_type, const std::string& keys_data, const std::string& cache_data, const std::shared_ptr<monero_rpc_connection>& daemon_connection = std::make_shared<monero_rpc_connection>(), std::unique_ptr<epee::net_utils::http::http_client_factory> http_client_factory = nullptr, bool regtest = false);
 
     /**
      * Create a new wallet with the given configuration.
@@ -139,8 +140,8 @@ namespace monero {
      */
     bool is_view_only() const override { return m_w2->watch_only(); }
     void set_daemon_connection(const std::string& uri, const std::string& username = "", const std::string& password = "", const std::string& proxy_uri = "", const boost::optional<bool>& is_trusted = boost::none) override;
-    void set_daemon_connection(const boost::optional<monero_rpc_connection>& connection, const boost::optional<bool>& is_trusted = boost::none) override;
-    boost::optional<monero_rpc_connection> get_daemon_connection() const override;
+    void set_daemon_connection(const boost::optional<std::shared_ptr<monero_rpc_connection>>& connection, const boost::optional<bool>& is_trusted = boost::none) override;
+    boost::optional<std::shared_ptr<monero_rpc_connection>> get_daemon_connection() const override;
     bool is_connected_to_daemon() const override;
     bool is_daemon_synced() const override;
     bool is_daemon_trusted() const override;
