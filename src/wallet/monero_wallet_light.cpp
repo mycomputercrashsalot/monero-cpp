@@ -1800,6 +1800,7 @@ namespace monero {
 
     if (!tx_metadatas.empty()) m_cache->calculate_balance();
 
+    op_lock.unlock(); // the listener reads the wallet through the lock itself, and the pool that runs it must not wait on this one
     // notify listeners of spent funds
     m_wallet_listener->on_spend_tx_hashes(tx_hashes);
 
