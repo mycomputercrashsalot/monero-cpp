@@ -1071,7 +1071,7 @@ namespace monero {
       if (tx->m_outgoing_transfer != nullptr) {
 
         // the amount of the inputs includes the change, which is notified as a received output
-        uint64_t input_amount = tx->m_outgoing_transfer->m_amount.get() + tx->m_fee.get();
+        uint64_t input_amount = tx->m_outgoing_transfer->m_amount.get() + tx->m_fee.value_or(0);
         if (is_confirmed) input_amount = m_wallet.m_cache->get_tx(tx->m_hash.get())->m_total_sent.get();
         else if (constructed_tx != nullptr) input_amount += constructed_tx->m_change_amount.value_or(0);
 
@@ -1455,11 +1455,13 @@ namespace monero {
 
   void monero_wallet_light::add_listener(monero_wallet_listener& listener) {
     assert_not_closed();
+    boost::lock_guard<boost::recursive_mutex> guard(m_listeners_mutex);
     m_listeners.insert(&listener);
   }
 
   void monero_wallet_light::remove_listener(monero_wallet_listener& listener) {
     assert_not_closed();
+    boost::lock_guard<boost::recursive_mutex> guard(m_listeners_mutex);
     m_listeners.erase(&listener);
   }
 
@@ -2424,6 +2426,7 @@ namespace monero {
 
     m_cache->calculate_balance();
 
+    op_lock.unlock(); // the listener reads the wallet through the lock itself, and the pool that runs it must not wait on this one
     if (any_relayed) m_wallet_listener->on_spend_txs(result);
 
     return result;
@@ -2610,6 +2613,7 @@ namespace monero {
     }
 
     // notify listeners of spent funds
+    op_lock.unlock(); // the listener reads the wallet through the lock itself, and the pool that runs it must not wait on this one
     if (config.m_relay != boost::none && config.m_relay.get()) m_wallet_listener->on_spend_txs(txs);
     return txs;
   }
@@ -2702,6 +2706,7 @@ namespace monero {
 
     m_cache->calculate_balance();
 
+    op_lock.unlock(); // the listener reads the wallet through the lock itself, and the pool that runs it must not wait on this one
     if (relayed) m_wallet_listener->on_spend_txs(result);
 
     return unconfirmed_tx;
@@ -2796,7 +2801,13 @@ namespace monero {
       } else {
         tx_map.erase(tx->m_hash.get());
         tx_iter = txs.erase(tx_iter);
-        if (tx->m_block != nullptr) tx->m_block.get()->m_txs.erase(std::remove(tx->m_block.get()->m_txs.begin(), tx->m_block.get()->m_txs.end(), tx), tx->m_block.get()->m_txs.end()); // TODO, no way to use tx_iter?
+        if (tx->m_block != nullptr) {
+          // the txs of one height share their block, so the block is only unhooked from this tx
+          // and this tx from it: freeing the block itself would gut the txs that stay, which
+          // point at it and at the tx set it names
+          tx->m_block.get()->m_txs.erase(std::remove(tx->m_block.get()->m_txs.begin(), tx->m_block.get()->m_txs.end(), tx), tx->m_block.get()->m_txs.end());
+          tx->m_block = nullptr;
+        }
         // the transfers of the tx point at it and it points back at them, which nothing else holds
         // now: the cycle is broken here or the tx leaks with every query that filters it out
         monero_utils::free(tx);
@@ -3136,7 +3147,7 @@ namespace monero {
     for (const auto &tx : m_cache->get_txs()) {
       uint64_t total_sent = tx->m_total_sent.get();
       uint64_t total_received = tx->m_total_received.get();
-      uint64_t fee = tx->m_fee.get();
+      uint64_t fee = tx->m_fee.value_or(0);
       bool is_incoming = total_received > 0;
       bool is_outgoing = total_sent > 0;
       bool is_change = is_incoming && is_outgoing;
@@ -3406,16 +3417,30 @@ namespace monero {
     sort(txs.begin(), txs.end(), monero_utils::tx_height_less_than);
 
     // filter and return outputs
+    std::unordered_set<std::shared_ptr<monero_tx_wallet>> retained_txs;
     for (const std::shared_ptr<monero_tx_wallet>& tx : txs) {
 
       // sort outputs
       sort(tx->m_outputs.begin(), tx->m_outputs.end(), monero_utils::vout_before);
 
       // collect queried outputs, erase if excluded
-      for (const std::shared_ptr<monero_output_wallet>& output : tx->filter_outputs_wallet(*_query)) outputs.push_back(output);
-
-      // remove txs without outputs
-      if (tx->m_outputs.empty() && tx->m_block != nullptr) tx->m_block.get()->m_txs.erase(std::remove(tx->m_block.get()->m_txs.begin(), tx->m_block.get()->m_txs.end(), tx), tx->m_block.get()->m_txs.end()); // TODO, no way to use const_iterator?
+      for (const std::shared_ptr<monero_output_wallet>& output : tx->filter_outputs_wallet(*_query)) {
+        outputs.push_back(output);
+        retained_txs.insert(output->m_tx != nullptr ? std::static_pointer_cast<monero_tx_wallet>(output->m_tx) : tx);
+      }
+    }
+    // the outputs point back at their transactions, which the caller reads, so those stay: the
+    // transactions whose outputs the query filtered out are this query's own, and their cycles
+    // are broken here or they leak. the txs of one height share their block, so a freed one is
+    // unhooked from it first, or the free would gut the ones that stay
+    for (const std::shared_ptr<monero_tx_wallet>& tx : txs) {
+      if (retained_txs.find(tx) == retained_txs.end()) {
+        if (tx->m_block != nullptr) {
+          tx->m_block.get()->m_txs.erase(std::remove(tx->m_block.get()->m_txs.begin(), tx->m_block.get()->m_txs.end(), tx), tx->m_block.get()->m_txs.end());
+          tx->m_block = nullptr;
+        }
+        monero_utils::free(tx);
+      }
     }
 
     // free query and return outputs
