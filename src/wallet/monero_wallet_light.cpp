@@ -3094,8 +3094,7 @@ namespace monero {
 
 
   monero_wallet_light::sync_op_lock::~sync_op_lock() {
-    m_wallet.m_num_sync_pauses--; // resume background sync before unlocking so the sync does not yield to a finished operation
-    m_wallet.m_sync_data_mutex.unlock();
+    unlock(); // the pause and the unlock run once, also for a lock that its holder unlocked early
   }
 
   void monero_wallet_light::init_common() {
