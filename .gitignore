@@ -6,3 +6,5 @@
 /external-libs/
 /log_cpp_scratchpad.txt
 /test_wallets/
+external/.DS_Store
+.DS_Store
