@@ -95,6 +95,15 @@ jobs:
           make
           make install
 
+      - name: Install zeromq v4.3.5 and libsodium v1.0.22
+        shell: msys2 {0}
+        run: |
+          # removed from the msys2 mingw64 repo; install the archived packages
+          wget https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-zeromq-4.3.5-5-any.pkg.tar.zst https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libsodium-1.0.22-3-any.pkg.tar.zst
+          echo "cc6774083f8f94d460267ac64165306a6989ea1d35d823c3dbf0c372b2b436ca  mingw-w64-x86_64-zeromq-4.3.5-5-any.pkg.tar.zst" | sha256sum -c
+          echo "e8d8bc169fa122eccfc3e4252615937a62fa0bd6ca21ed4912bac48d6ed2f870  mingw-w64-x86_64-libsodium-1.0.22-3-any.pkg.tar.zst" | sha256sum -c
+          pacman -U --noconfirm mingw-w64-x86_64-zeromq-4.3.5-5-any.pkg.tar.zst mingw-w64-x86_64-libsodium-1.0.22-3-any.pkg.tar.zst
+
       - name: Install hidapi
         run: |
           wget https://github.com/libusb/hidapi/archive/refs/tags/hidapi-0.14.0.tar.gz
@@ -190,8 +199,6 @@ jobs:
             mingw-w64-x86_64-toolchain
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-curl-winssl
-            mingw-w64-x86_64-zeromq
-            mingw-w64-x86_64-libsodium
             mingw-w64-x86_64-protobuf
             mingw-w64-x86_64-expat
             mingw-w64-x86_64-icu
